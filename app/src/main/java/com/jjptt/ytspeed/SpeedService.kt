@@ -1,0 +1,247 @@
+package com.jjptt.ytspeed
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Toast
+
+class SpeedService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var windowManager: WindowManager? = null
+    private var speedPanel: LinearLayout? = null
+    private val labels = listOf("1×", "1.5×", "2×")
+    private val values = listOf("1", "1.5", "2")
+    private var runId = 0
+
+    override fun onServiceConnected() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        refreshOverlay()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        refreshOverlay()
+    }
+
+    override fun onInterrupt() = hideOverlay()
+
+    override fun onDestroy() {
+        hideOverlay()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    private fun refreshOverlay() {
+        val root = rootInActiveWindow
+        val youtube = root?.packageName?.toString() == YOUTUBE
+        val fullscreen = youtube && (root != null && (hasFullscreenDescription(root) || isLandscapeFullscreen(root)))
+        if (fullscreen) showOverlay() else hideOverlay()
+        root?.recycle()
+    }
+
+    private fun hasFullscreenDescription(root: AccessibilityNodeInfo): Boolean {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val desc = node.contentDescription?.toString().orEmpty()
+            if (listOf("結束全螢幕", "退出全螢幕", "Exit full screen").any { desc.contains(it, true) }) return true
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+        }
+        return false
+    }
+
+    private fun isLandscapeFullscreen(root: AccessibilityNodeInfo): Boolean {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.getRealMetrics(metrics)
+        val bounds = Rect()
+        root.getBoundsInScreen(bounds)
+        return metrics.widthPixels > metrics.heightPixels && bounds.width() >= metrics.widthPixels * 0.95f && bounds.height() >= metrics.heightPixels * 0.95f
+    }
+
+    private fun showOverlay() {
+        if (speedPanel != null) return
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.forEachIndexed { index, label ->
+            panel.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                alpha = 0.72f
+                setPadding(0, 0, 0, 0)
+                setOnClickListener { startSpeedChange(values[index]) }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        val params = WindowManager.LayoutParams(
+            dp(48), dp(144), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL; x = dp(8) }
+        try {
+            windowManager?.addView(panel, params)
+            speedPanel = panel
+        } catch (e: Exception) {
+            Log.d(TAG, "顯示速度按鈕失敗: ${e.message}")
+        }
+    }
+
+    private fun hideOverlay() {
+        speedPanel?.let { view ->
+            try { windowManager?.removeView(view) } catch (_: Exception) { }
+        }
+        speedPanel = null
+    }
+
+    private fun startSpeedChange(target: String) {
+        val id = ++runId
+        val end = android.os.SystemClock.uptimeMillis() + STEP_TIMEOUT_MS
+        val root = rootInActiveWindow
+        val controlNode = root?.let { findNode(it, listOf("更多選項", "設定", "More options", "Settings"), false, true) }
+        val controlsVisible = controlNode != null
+        controlNode?.recycle()
+        root?.recycle()
+        if (controlsVisible) findVideoControl(id, target, end)
+        else tapVideoCenter { handler.post { findVideoControl(id, target, end) } }
+    }
+
+    private fun findVideoControl(id: Int, target: String, end: Long) {
+        if (id != runId) return
+        val root = rootInActiveWindow
+        if (root != null) {
+            val node = findNode(root, listOf("更多選項", "設定", "More options", "Settings"), exact = false, videoOnly = true)
+            root.recycle()
+            if (node != null) {
+                clickNode(node)
+                waitAndFind(id, target, 1)
+                return
+            }
+        }
+        if (android.os.SystemClock.uptimeMillis() >= end) {
+            Log.d(TAG, "步驟 b 找不到符合節點")
+            Toast.makeText(this, "找不到 YouTube 選單，請先點一下影片", Toast.LENGTH_SHORT).show()
+        } else handler.postDelayed({ findVideoControl(id, target, end) }, RETRY_MS)
+    }
+
+    private fun waitAndFind(id: Int, target: String, step: Int) {
+        val end = android.os.SystemClock.uptimeMillis() + STEP_TIMEOUT_MS
+        pollStep(id, target, step, end)
+    }
+
+    private fun pollStep(id: Int, target: String, step: Int, end: Long) {
+        if (id != runId) return
+        val root = rootInActiveWindow
+        if (root != null) {
+            val terms = if (step == 1) listOf("播放速度", "Playback speed") else speedTerms(target)
+            val node = findNode(root, terms, exact = step == 2, videoOnly = false, targetValue = target.takeIf { step == 2 })
+            root.recycle()
+            if (node != null) {
+                clickNode(node)
+                if (step == 1) waitAndFind(id, target, 2)
+                else handler.postDelayed({
+                    val current = rootInActiveWindow
+                    if (current != null) {
+                        if (treeHasText(current, listOf("播放速度", "Playback speed", "正常", "Normal", "1.5x", "2x"))) performGlobalAction(GLOBAL_ACTION_BACK)
+                        current.recycle()
+                    }
+                }, 250)
+                return
+            }
+        }
+        if (android.os.SystemClock.uptimeMillis() >= end) {
+            Log.d(TAG, "步驟 $step 找不到符合節點")
+            Toast.makeText(this, "找不到 YouTube 選單，請先點一下影片", Toast.LENGTH_SHORT).show()
+        } else handler.postDelayed({ pollStep(id, target, step, end) }, RETRY_MS)
+    }
+
+    private fun speedTerms(target: String): List<String> = when (target) {
+        "1" -> listOf("正常", "Normal", "1x", "1×", "1", "1 倍")
+        "1.5" -> listOf("1.5", "1.5x", "1.5×", "1.5 倍")
+        else -> listOf("2", "2x", "2×", "2 倍")
+    }
+
+    private fun findNode(root: AccessibilityNodeInfo, terms: List<String>, exact: Boolean, videoOnly: Boolean, targetValue: String? = null): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val text = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            val combined = "$text $desc".trim()
+            Log.d(TAG, "節點文字: ${if (combined.isEmpty()) "<空>" else combined}")
+            val normalized = combined.lowercase().replace("×", "x").replace(" 倍", "x").replace(" ", "")
+            val wanted = if (targetValue == "1") listOf("正常", "normal", "1x", "1") else terms.map { it.lowercase().replace("×", "x").replace(" 倍", "x").replace(" ", "") }
+            val matches = if (exact) wanted.any { normalized == it } else terms.any { combined.contains(it, true) }
+            val inVideo = !videoOnly || isVideoArea(node)
+            if (matches && inVideo) {
+                var candidate: AccessibilityNodeInfo? = node
+                while (candidate != null && !candidate.isClickable) {
+                    val parent = candidate.parent
+                    candidate.recycle()
+                    candidate = parent
+                }
+                if (candidate != null) return AccessibilityNodeInfo.obtain(candidate)
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+        }
+        return null
+    }
+
+    private fun isVideoArea(node: AccessibilityNodeInfo): Boolean {
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.getRealMetrics(metrics)
+        return rect.centerX() in (metrics.widthPixels / 8)..(metrics.widthPixels * 7 / 8) && rect.centerY() in (metrics.heightPixels / 8)..(metrics.heightPixels * 7 / 8)
+    }
+
+    private fun clickNode(node: AccessibilityNodeInfo) {
+        Log.d(TAG, "點擊節點: ${node.text ?: node.contentDescription ?: "<空>"}")
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        node.recycle()
+    }
+
+    private fun treeHasText(root: AccessibilityNodeInfo, terms: List<String>): Boolean {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val text = "${node.text ?: ""} ${node.contentDescription ?: ""}"
+            if (terms.any { text.contains(it, true) }) return true
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::addLast)
+        }
+        return false
+    }
+
+    private fun tapVideoCenter(onComplete: () -> Unit) {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager?.defaultDisplay?.getRealMetrics(metrics)
+        val path = Path().apply { moveTo(metrics.widthPixels / 2f, metrics.heightPixels / 2f) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build()
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = onComplete()
+            override fun onCancelled(gestureDescription: GestureDescription?) = onComplete()
+        }, null)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "YTSpeed"
+        private const val YOUTUBE = "com.google.android.youtube"
+        private const val STEP_TIMEOUT_MS = 2_000L
+        private const val RETRY_MS = 150L
+    }
+}

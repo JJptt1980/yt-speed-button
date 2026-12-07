@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">YT 速度鈕</string>
+    <string name="service_description">在 YouTube 全螢幕影片旁顯示播放速度按鈕</string>
+    <string name="main_message">請先開啟協助工具服務，再進入 YouTube 並播放影片。全螢幕時，畫面右側會出現速度按鈕。</string>
+    <string name="open_accessibility">打開協助工具設定</string>
+</resources>
