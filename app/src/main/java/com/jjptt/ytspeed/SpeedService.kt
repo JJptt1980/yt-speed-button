@@ -107,7 +107,7 @@ class SpeedService : AccessibilityService() {
         val id = ++runId
         val end = android.os.SystemClock.uptimeMillis() + STEP_TIMEOUT_MS
         val root = rootInActiveWindow
-        val controlNode = root?.let { findNode(it, listOf("更多選項", "設定", "More options", "Settings"), false, true) }
+        val controlNode = root?.let { findNode(it, listOf("更多選項", "More options"), false, false) }
         val controlsVisible = controlNode != null
         controlNode?.recycle()
         root?.recycle()
@@ -119,7 +119,7 @@ class SpeedService : AccessibilityService() {
         if (id != runId) return
         val root = rootInActiveWindow
         if (root != null) {
-            val node = findNode(root, listOf("更多選項", "設定", "More options", "Settings"), exact = false, videoOnly = true)
+            val node = findNode(root, listOf("更多選項", "More options"), exact = false, videoOnly = false)
             root.recycle()
             if (node != null) {
                 clickNode(node)
@@ -181,7 +181,7 @@ class SpeedService : AccessibilityService() {
             Log.d(TAG, "節點文字: ${if (combined.isEmpty()) "<空>" else combined}")
             val normalized = combined.lowercase().replace("×", "x").replace(" 倍", "x").replace(" ", "")
             val wanted = if (targetValue == "1") listOf("正常", "normal", "1x", "1") else terms.map { it.lowercase().replace("×", "x").replace(" 倍", "x").replace(" ", "") }
-            val matches = if (exact) wanted.any { normalized == it } else terms.any { combined.contains(it, true) }
+            val matches = if (targetValue != null) Regex("^\\Q" + (if (targetValue.contains(".")) targetValue else "$targetValue.0") + "\\E(,| |x|$)").containsMatchIn(combined) else if (exact) wanted.any { normalized == it } else terms.any { combined.contains(it, true) }
             val inVideo = !videoOnly || isVideoArea(node)
             if (matches && inVideo) {
                 var candidate: AccessibilityNodeInfo? = node

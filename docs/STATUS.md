@@ -7,10 +7,16 @@
 - 只在 YouTube 全螢幕時浮出（判斷：畫面有 content-desc 含「結束全螢幕」「退出全螢幕」「Exit full screen」的節點），非全螢幕隱藏。
 - 協助工具權限由使用者自己打開；安裝不要他按。
 
-## 進行中
-- code-agent 1207-220609-d677（舊規格：圓鈕展開六個倍數）從零建專案：Kotlin、minSdk 26、targetSdk 35、套件 com.jjptt.ytspeed、App 名「YT 速度鈕」。結果看 ~/.claude/tools/job-queue.d/done/1207-220609-d677.md。
+## 目前進度（12-08）
+- ✅ 可用：小新平板已裝、協助工具已開；YouTube 全螢幕右側出現 1×/1.5×/2×，實測三顆都會變速（logcat YTSpeed：更多選項→播放速度→「1.5,」「2.0,」「1.0, 正常,」）。
+- 選單實際文字（YouTube 21.47 繁中）：⋯ 是「更多選項」（在角落，不能限中央區）；速度面板是滑桿＋預設鈕，預設鈕 content-desc「1.0, 正常,」「1.25,」「1.5,」「2.0,」「3.0,」。
+- 全螢幕判斷：content-desc「結束全螢幕模式」或橫向且視窗滿版。
 
-## 下一步
-1. d677 回來 → 看 diff、合併 → 改成三顆鈕＋全螢幕才顯示（可再派 code-agent，測試指令用 true，它環境沒 SDK）。
-2. 本機編：local.properties 設 sdk.dir=~/Library/Android/sdk；JDK 21（或 ~/Library/Java/JavaVirtualMachines/jdk-25）。
-3. adb install 到平板 → 請使用者到協助工具打開「YT 速度鈕」→ YouTube 全螢幕實測，`adb logcat -s YTSpeed` 看每步找到的節點，修正選單文字比對。
+## 編譯
+- JAVA_HOME=$(/usr/libexec/java_home -v 21) ./gradlew assembleDebug（Java 25 不行）；local.properties 設 sdk.dir（不進 git）。
+- 安裝：adb -P 5039 -s 192.168.1.116:5555 install -r app/build/outputs/apk/debug/app-debug.apk（連不上先 adb -P 5039 connect 192.168.1.116:5555）。重裝後協助工具仍保持開啟。
+
+## 已知問題／下一步
+- 每次點鈕會有一瞬間看到選單跳出又關（協助工具做法的天生限制）。
+- YouTube 改版若選單文字變了，照 logcat 修 SpeedService.kt 的比對。
+- 協助工具設定裡要開「使用 YT 速度鈕」主開關，不是「捷徑」。
