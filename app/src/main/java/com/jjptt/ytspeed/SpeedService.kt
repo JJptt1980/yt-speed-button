@@ -128,6 +128,12 @@ class SpeedService : AccessibilityService() {
         }
     }
 
+    private fun skipNext() {
+        val audio = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+    }
+
     private fun pollTap(id: Int, terms: List<String>, end: Long, next: () -> Unit) {
         if (id != runId) return
         val root = rootInActiveWindow
@@ -144,7 +150,7 @@ class SpeedService : AccessibilityService() {
         val node = root?.let { findNode(it, listOf("隨機播放", "Shuffle"), false, false) }
         val panel = if (node == null) root?.let { findNode(it, listOf("顯示播放清單影片", "Show playlist videos"), false, false) } else null
         root?.recycle()
-        if (node != null) clickNode(node)
+        if (node != null) { clickNode(node); handler.postDelayed({ skipNext() }, 1_000) }
         else if (panel != null) { clickNode(panel); handler.postDelayed({ pollShuffle(id, end) }, 400) }
         else if (android.os.SystemClock.uptimeMillis() < end) handler.postDelayed({ pollShuffle(id, end) }, RETRY_MS)
         else Toast.makeText(this, "找不到隨機播放鈕", Toast.LENGTH_SHORT).show()
