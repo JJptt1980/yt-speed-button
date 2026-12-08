@@ -112,19 +112,30 @@ class SpeedService : AccessibilityService() {
     private fun startShuffle() {
         val id = ++runId
         val root = rootInActiveWindow ?: return
-        val shuffle = findNode(root, listOf("隨機播放", "Shuffle"), false, false)
-        val panel = if (shuffle == null) findNode(root, listOf("顯示播放清單影片", "Show playlist videos"), false, false) else null
-        val playAll = if (shuffle == null && panel == null) findNode(root, listOf("全部播放", "Play all"), false, false) else null
-        val fullscreen = hasFullscreenDescription(root)
+        val playAll = findNode(root, listOf("全部播放", "Play all"), false, false)
         root.recycle()
         when {
-            shuffle != null -> clickNode(shuffle)
-            panel != null -> { clickNode(panel); pollShuffle(id, android.os.SystemClock.uptimeMillis() + STEP_TIMEOUT_MS) }
             playAll != null -> { clickNode(playAll); pollShuffle(id, android.os.SystemClock.uptimeMillis() + 8_000L) }
-            fullscreen -> Toast.makeText(this, "請先離開全螢幕再按 🔀", Toast.LENGTH_SHORT).show()
-            else -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/feed/playlists"))
-                .setPackage(YOUTUBE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            else -> {
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/feed/playlists"))
+                    .setPackage(YOUTUBE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                pollTap(id, listOf("播放清單 - $MY_PLAYLIST"), android.os.SystemClock.uptimeMillis() + 8_000L) {
+                    pollTap(id, listOf("全部播放", "Play all"), android.os.SystemClock.uptimeMillis() + 8_000L) {
+                        pollShuffle(id, android.os.SystemClock.uptimeMillis() + 8_000L)
+                    }
+                }
+            }
         }
+    }
+
+    private fun pollTap(id: Int, terms: List<String>, end: Long, next: () -> Unit) {
+        if (id != runId) return
+        val root = rootInActiveWindow
+        val node = root?.let { findNode(it, terms, false, false) }
+        root?.recycle()
+        if (node != null) { clickNode(node); handler.postDelayed(next, 600) }
+        else if (android.os.SystemClock.uptimeMillis() < end) handler.postDelayed({ pollTap(id, terms, end, next) }, RETRY_MS)
+        else Toast.makeText(this, "找不到「${terms.first()}」", Toast.LENGTH_SHORT).show()
     }
 
     private fun pollShuffle(id: Int, end: Long) {
@@ -276,6 +287,7 @@ class SpeedService : AccessibilityService() {
 
     companion object {
         private const val TAG = "YTSpeed"
+        private const val MY_PLAYLIST = "歌劇 40"
         private const val YOUTUBE = "com.google.android.youtube"
         private const val STEP_TIMEOUT_MS = 2_000L
         private const val RETRY_MS = 150L
