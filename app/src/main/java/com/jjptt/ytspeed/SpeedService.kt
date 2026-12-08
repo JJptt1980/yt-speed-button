@@ -45,8 +45,7 @@ class SpeedService : AccessibilityService() {
     private fun refreshOverlay() {
         val root = rootInActiveWindow
         val youtube = root?.packageName?.toString() == YOUTUBE
-        val fullscreen = youtube && (root != null && (hasFullscreenDescription(root) || isLandscapeFullscreen(root)))
-        if (fullscreen) showOverlay() else hideOverlay()
+        if (youtube) showOverlay() else hideOverlay()
         root?.recycle()
     }
 
@@ -83,8 +82,15 @@ class SpeedService : AccessibilityService() {
                 setOnClickListener { startSpeedChange(values[index]) }
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
+        panel.addView(Button(this).apply {
+            text = "🔀"
+            textSize = 13f
+            alpha = 0.72f
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { startShuffle() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         val params = WindowManager.LayoutParams(
-            dp(48), dp(144), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            dp(48), dp(192), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL; x = dp(8) }
@@ -101,6 +107,32 @@ class SpeedService : AccessibilityService() {
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
         speedPanel = null
+    }
+
+    private fun startShuffle() {
+        val id = ++runId
+        val root = rootInActiveWindow ?: return
+        val shuffle = findNode(root, listOf("隨機播放", "Shuffle"), false, false)
+        val panel = if (shuffle == null) findNode(root, listOf("顯示播放清單影片", "Show playlist videos"), false, false) else null
+        val fullscreen = hasFullscreenDescription(root)
+        root.recycle()
+        when {
+            shuffle != null -> clickNode(shuffle)
+            panel != null -> { clickNode(panel); pollShuffle(id, android.os.SystemClock.uptimeMillis() + STEP_TIMEOUT_MS) }
+            fullscreen -> Toast.makeText(this, "請先離開全螢幕再按 🔀", Toast.LENGTH_SHORT).show()
+            else -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/feed/playlists"))
+                .setPackage(YOUTUBE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun pollShuffle(id: Int, end: Long) {
+        if (id != runId) return
+        val root = rootInActiveWindow
+        val node = root?.let { findNode(it, listOf("隨機播放", "Shuffle"), false, false) }
+        root?.recycle()
+        if (node != null) clickNode(node)
+        else if (android.os.SystemClock.uptimeMillis() < end) handler.postDelayed({ pollShuffle(id, end) }, RETRY_MS)
+        else Toast.makeText(this, "找不到隨機播放鈕", Toast.LENGTH_SHORT).show()
     }
 
     private fun startSpeedChange(target: String) {
