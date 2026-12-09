@@ -142,9 +142,11 @@ class SpeedService : AccessibilityService() {
         if (hasFullscreenDescription(root)) { root.recycle(); return }
         val btn = findNode(root, listOf("全螢幕", "Full screen"), false, false)
         val player = if (btn == null && !tapped) findNode(root, listOf("影片播放器", "Video player"), false, false) else null
+        val sheet = btn == null && player == null && treeHasText(root, listOf("拖曳控點"))
         root.recycle()
         when {
             btn != null -> clickNode(btn)
+            sheet -> { performGlobalAction(GLOBAL_ACTION_BACK); handler.postDelayed({ enterFullscreen(id, end, false) }, 600) }
             player != null -> {
                 val r = Rect(); player.getBoundsInScreen(r); player.recycle()
                 val path = Path().apply { moveTo(r.centerX().toFloat(), r.centerY().toFloat()) }
