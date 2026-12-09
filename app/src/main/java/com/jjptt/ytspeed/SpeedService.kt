@@ -138,14 +138,11 @@ class SpeedService : AccessibilityService() {
 
     private fun boundsOf(terms: List<String>): Rect? {
         val root = rootInActiveWindow ?: return null
-        val queue = ArrayDeque<AccessibilityNodeInfo>(); queue.add(root)
-        while (queue.isNotEmpty()) {
-            val n = queue.removeFirst()
-            val d = n.contentDescription?.toString().orEmpty()
-            if (terms.any { d == it }) { val r = Rect(); n.getBoundsInScreen(r); return r }
-            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::addLast)
-        }
-        return null
+        val node = findNode(root, terms, exact = true, videoOnly = false)
+        root.recycle()
+        node ?: return null
+        val r = Rect(); node.getBoundsInScreen(r); node.recycle()
+        return r
     }
 
     private fun tapAt(x: Float, y: Float) {
@@ -154,13 +151,25 @@ class SpeedService : AccessibilityService() {
     }
 
     private fun goFullscreen(id: Int, tries: Int) {
-        if (id != runId || tries > 6) return
+        Log.d(TAG, "全螢幕開始 $tries id=$id runId=$runId")
+        if (id != runId || tries > 12) return
         if (boundsOf(listOf("結束全螢幕模式", "Exit full screen")) != null) return
         val btn = boundsOf(listOf("進入全螢幕模式", "Enter full screen"))
         val player = boundsOf(listOf("影片播放器", "Video player"))
-        if (btn == null || player == null) { handler.postDelayed({ goFullscreen(id, tries + 1) }, 500); return }
+        val mini = boundsOf(listOf("最小化的播放器", "Minimized player"))
+        Log.d(TAG, "全螢幕檢查 $tries: btn=$btn player=$player mini=$mini")
+        if (mini != null && player != null && player.width() < 800) { tapAt(mini.exactCenterX(), mini.exactCenterY()); handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_000); return }
+        if (btn != null && player == null) { tapAt(btn.exactCenterX(), btn.exactCenterY()); handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_000); return }
+        if (btn == null && player == null) {
+            val m = resources.displayMetrics
+            Log.d(TAG, "全螢幕：點影片區再點固定位置")
+            tapAt(m.widthPixels * 0.35f, m.heightPixels * 0.36f)
+            handler.postDelayed({ tapAt(m.widthPixels * (1299f / 1920f), m.heightPixels * (779f / 1200f)) }, 500)
+            return
+        }
+        if (btn == null) { handler.postDelayed({ goFullscreen(id, tries + 1) }, 500); return }
         Log.d(TAG, "全螢幕：點影片再點鈕")
-        tapAt(player.centerX().toFloat(), player.centerY().toFloat())
+        tapAt(player!!.centerX().toFloat(), player!!.centerY().toFloat())
         handler.postDelayed({ tapAt(btn.exactCenterX(), btn.exactCenterY()); handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_000) }, 500)
     }
 
