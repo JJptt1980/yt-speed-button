@@ -227,14 +227,24 @@ class SpeedService : AccessibilityService() {
         if (btn == null && player == null) {
             val m = resources.displayMetrics
             Log.d(TAG, "全螢幕：點影片區再點固定位置")
-            tapAt(m.widthPixels * 0.35f, m.heightPixels * 0.36f)
-            handler.postDelayed({ tapAt(m.widthPixels * (1299f / 1920f), m.heightPixels * (779f / 1200f)) }, 500)
+            val w = m.widthPixels.toFloat(); val h = m.heightPixels.toFloat()
+            if (h > w) {
+                // 直拿：影片在最上面滿寬 16:9，全螢幕鈕在影片右下角
+                val top = h * (138f / 2800f); val bottom = top + w * 9f / 16f
+                tapAt(w * 0.5f, (top + bottom) / 2f)
+                handler.postDelayed({ tapAt(w - w * (98f / 1260f), bottom - w * (79f / 1260f)) }, 500)
+            } else {
+                tapAt(w * 0.35f, h * 0.36f)
+                handler.postDelayed({ tapAt(w * (1299f / 1920f), h * (779f / 1200f)) }, 500)
+            }
             return
         }
-        if (btn == null) { handler.postDelayed({ goFullscreen(id, tries + 1) }, 500); return }
-        Log.d(TAG, "全螢幕：點影片再點鈕")
-        tapAt(player!!.centerX().toFloat(), player!!.centerY().toFloat())
-        handler.postDelayed({ tapAt(btn.exactCenterX(), btn.exactCenterY()); handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_000) }, 500)
+        if (btn == null) {
+            tapAt(player!!.exactCenterX(), player.exactCenterY())
+            handler.postDelayed({ goFullscreen(id, tries + 1) }, 600); return
+        }
+        tapAt(btn.exactCenterX(), btn.exactCenterY())
+        handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_500)
     }
 
     private fun pollTap(id: Int, terms: List<String>, end: Long, next: () -> Unit) {
