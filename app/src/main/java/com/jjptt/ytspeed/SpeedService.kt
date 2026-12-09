@@ -109,13 +109,77 @@ class SpeedService : AccessibilityService() {
         speedPanel = null
     }
 
+    private var inOpera = false
+    private var savedTitle: String? = null
+
+    private fun openUrl(url: String) = startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        .setPackage(YOUTUBE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** 依畫面順序（深度優先）列出文字 */
+    private fun textsInOrder(): List<Pair<String, AccessibilityNodeInfo>> {
+        val out = mutableListOf<Pair<String, AccessibilityNodeInfo>>()
+        fun walk(n: AccessibilityNodeInfo) {
+            n.text?.toString()?.let { out.add(it to n) }
+            for (i in 0 until n.childCount) n.getChild(i)?.let(::walk)
+        }
+        rootInActiveWindow?.let(::walk)
+        return out
+    }
+
+    private fun firstHistoryTitle(): String? {
+        val t = textsInOrder().map { it.first }
+        val start = t.indexOfFirst { it == "搜尋觀看記錄" }
+        if (start < 0) return null
+        val rest = t.drop(start + 1).takeWhile { it != "首頁" && it != "Home" }
+        val i = rest.indexOfFirst { Regex("^[0-9]+(:[0-9]+)+$").matches(it) }
+        return if (i >= 0) rest.getOrNull(i + 1) else null
+    }
+
     private fun startShuffle() {
         val id = ++runId
-        val root = rootInActiveWindow ?: return
-        val playAll = findNode(root, listOf("全部播放", "Play all"), false, false)
-        root.recycle()
+        val title = savedTitle
+        if (inOpera && title != null) {
+            Log.d(TAG, "回到上一支：$title")
+            openUrl("https://www.youtube.com/feed/history")
+            findTitle(id, title, 0)
+            inOpera = false
+            return
+        }
+        Log.d(TAG, "先記下目前影片")
+        openUrl("https://www.youtube.com/feed/history")
+        recordTitle(id, android.os.SystemClock.uptimeMillis() + 6_000L)
+    }
+
+    private fun recordTitle(id: Int, end: Long) {
+        if (id != runId) return
+        val t = firstHistoryTitle()
+        if (t == null && android.os.SystemClock.uptimeMillis() < end) { handler.postDelayed({ recordTitle(id, end) }, 300); return }
+        savedTitle = t
+        inOpera = true
+        Log.d(TAG, "記下：$t")
+        playOpera(id)
+    }
+
+    private fun findTitle(id: Int, title: String, tries: Int) {
+        if (id != runId) return
+        val hit = textsInOrder().firstOrNull { it.first == title }?.second
+        if (hit != null) {
+            var c: AccessibilityNodeInfo? = hit
+            while (c != null && !c.isClickable) c = c.parent
+            c?.let { Log.d(TAG, "點回：$title"); it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+            return
+        }
+        if (tries > 20) { Toast.makeText(this, "觀看記錄裡找不到上一支影片", Toast.LENGTH_SHORT).show(); return }
+        if (tries > 4 && tries % 3 == 0) {
+            val q = ArrayDeque<AccessibilityNodeInfo>(); rootInActiveWindow?.let(q::add)
+            while (q.isNotEmpty()) { val n = q.removeFirst(); if (n.isScrollable) { n.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); break }; for (i in 0 until n.childCount) n.getChild(i)?.let(q::addLast) }
+        }
+        handler.postDelayed({ findTitle(id, title, tries + 1) }, 400)
+    }
+
+    private fun playOpera(id: Int) {
         when {
-            playAll != null -> { clickNode(playAll); pollShuffle(id, android.os.SystemClock.uptimeMillis() + 8_000L) }
+            false -> {}
             else -> {
                 startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/feed/playlists"))
                     .setPackage(YOUTUBE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
