@@ -132,6 +132,27 @@ class SpeedService : AccessibilityService() {
         val audio = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+        val id = runId
+        handler.postDelayed({ enterFullscreen(id, android.os.SystemClock.uptimeMillis() + 6_000L, false) }, 2_000)
+    }
+
+    private fun enterFullscreen(id: Int, end: Long, tapped: Boolean) {
+        if (id != runId) return
+        val root = rootInActiveWindow ?: return
+        if (hasFullscreenDescription(root)) { root.recycle(); return }
+        val btn = findNode(root, listOf("全螢幕", "Full screen"), false, false)
+        val player = if (btn == null && !tapped) findNode(root, listOf("影片播放器", "Video player"), false, false) else null
+        root.recycle()
+        when {
+            btn != null -> clickNode(btn)
+            player != null -> {
+                val r = Rect(); player.getBoundsInScreen(r); player.recycle()
+                val path = Path().apply { moveTo(r.centerX().toFloat(), r.centerY().toFloat()) }
+                dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 80)).build(), null, null)
+                handler.postDelayed({ enterFullscreen(id, end, true) }, 400)
+            }
+            android.os.SystemClock.uptimeMillis() < end -> handler.postDelayed({ enterFullscreen(id, end, false) }, 300)
+        }
     }
 
     private fun pollTap(id: Int, terms: List<String>, end: Long, next: () -> Unit) {
