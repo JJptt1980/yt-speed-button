@@ -132,6 +132,36 @@ class SpeedService : AccessibilityService() {
         val audio = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_NEXT))
+        val id = runId
+        handler.postDelayed({ goFullscreen(id, 0) }, 2_500)
+    }
+
+    private fun boundsOf(terms: List<String>): Rect? {
+        val root = rootInActiveWindow ?: return null
+        val queue = ArrayDeque<AccessibilityNodeInfo>(); queue.add(root)
+        while (queue.isNotEmpty()) {
+            val n = queue.removeFirst()
+            val d = n.contentDescription?.toString().orEmpty()
+            if (terms.any { d == it }) { val r = Rect(); n.getBoundsInScreen(r); return r }
+            for (i in 0 until n.childCount) n.getChild(i)?.let(queue::addLast)
+        }
+        return null
+    }
+
+    private fun tapAt(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null)
+    }
+
+    private fun goFullscreen(id: Int, tries: Int) {
+        if (id != runId || tries > 6) return
+        if (boundsOf(listOf("結束全螢幕模式", "Exit full screen")) != null) return
+        val btn = boundsOf(listOf("進入全螢幕模式", "Enter full screen"))
+        val player = boundsOf(listOf("影片播放器", "Video player"))
+        if (btn == null || player == null) { handler.postDelayed({ goFullscreen(id, tries + 1) }, 500); return }
+        Log.d(TAG, "全螢幕：點影片再點鈕")
+        tapAt(player.centerX().toFloat(), player.centerY().toFloat())
+        handler.postDelayed({ tapAt(btn.exactCenterX(), btn.exactCenterY()); handler.postDelayed({ goFullscreen(id, tries + 1) }, 1_000) }, 500)
     }
 
     private fun pollTap(id: Int, terms: List<String>, end: Long, next: () -> Unit) {
